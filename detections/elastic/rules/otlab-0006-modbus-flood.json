@@ -3,7 +3,7 @@
     "Allen"
   ],
   "license": "MIT",
-  "version": 1,
+  "version": 2,
   "enabled": true,
   "interval": "5m",
   "from": "now-6m",
@@ -18,7 +18,7 @@
   "index": [
     "logs-zeek.modbus-*"
   ],
-  "query": "destination.ip: \"__NET__.40.10\"",
+  "query": "destination.ip: \"__NET__.40.10\" and not source.ip: (\"__NET__.40.20\" or \"__NET__.30.10\")",
   "threshold": {
     "field": [
       "source.ip"
@@ -31,5 +31,6 @@
     "ATT&CK-ICS: T0814 Denial of Service",
     "ATT&CK-ICS: T0829 Loss of View",
     "Data Source: Zeek"
-  ]
+  ],
+  "note": "## Tuning (v2, 2026-12-06)\nAllow-list: __NET__.40.20 (field I/O) and __NET__.30.10 (HMI) poll the PLC about 14k and 7k requests per hour as normal operation (baseline measured 2026-12-06). Before this change the rule fired on every polling cycle (576 alerts/24h) and buried real alerts.\n\nFlood tests from untrusted hosts (for example 10.2.99.10 in scenario 06) still fire.\n\n## Triage\n1. Identify the source. If it is not a known OT asset, treat as hostile until proven otherwise.\n2. Check the Suricata OTLAB signatures (9000022) and ot_process for PLC communication loss.\n3. Confirm whether the HMI showed COMMUNICATION LOSS.\n\n## Response\nBlock the source at the zone firewall. Verify PLC responsiveness on port 502 and 8080."
 }
