@@ -1,0 +1,35 @@
+---
+# Caldera 5.3.0 lab server for the OT-ICS lite range (VLAN 99).
+caldera_version: "5.3.0"
+caldera_repo: "https://github.com/mitre/caldera.git"
+caldera_dir: /opt/caldera
+caldera_user: caldera
+caldera_port: 8888
+
+# Bind to the VM's own lab IP only. Never 0.0.0.0.
+caldera_bind_ip: "{{ ansible_default_ipv4.address }}"
+
+# OT/ICS (Modbus) plugin. Pin caldera_ot_version to a reviewed commit before a real build.
+caldera_ot_repo: "https://github.com/mitre/caldera-ot.git"
+caldera_ot_version: "main"
+caldera_ot_plugin_dir: modbus
+
+# Plugins enabled in conf/local.yml. Verify this list against conf/default.yml on the VM.
+caldera_plugins:
+  - access
+  - atomic
+  - builder
+  - compass
+  - debrief
+  - fieldmanual
+  - gameboard
+  - manx
+  - response
+  - sandcat
+  - stockpile
+  - training
+  - modbus
+
+# No operations are created or started by this role. Write-capable abilities stay
+# disabled until Allen approves them; see the README for how to verify this.
+caldera_ot_write_abilities_enabled: false

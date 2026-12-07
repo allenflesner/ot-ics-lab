@@ -1,0 +1,16 @@
+# Managed by the caldera_server role. Edit the role, not this file on the VM.
+# Shape follows the documented sample in conf/local.yml; verify against conf/default.yml on the VM.
+host: {{ caldera_bind_ip }}
+port: {{ caldera_port }}
+api_key_red: {{ caldera_api_key_red }}
+api_key_blue: {{ caldera_api_key_blue }}
+users:
+  red:
+    red: {{ caldera_red_password }}
+  blue:
+    blue: {{ caldera_blue_password }}
+app.frontend.api_base_url: http://{{ caldera_bind_ip }}:{{ caldera_port }}
+plugins:
+{% for p in caldera_plugins %}
+  - {{ p }}
+{% endfor %}

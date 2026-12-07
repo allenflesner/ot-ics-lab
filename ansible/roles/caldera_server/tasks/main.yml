@@ -1,0 +1,140 @@
+---
+- name: Install Caldera prerequisites
+  ansible.builtin.apt:
+    name: [ca-certificates, git, curl, openssl, python3, python3-venv, python3-pip, nodejs, npm]
+    state: present
+    update_cache: true
+
+- name: Create Caldera service user
+  ansible.builtin.user:
+    name: "{{ caldera_user }}"
+    system: true
+    shell: /usr/sbin/nologin
+    home: "{{ caldera_dir }}"
+    create_home: false
+
+- name: Clone Caldera {{ caldera_version }}
+  ansible.builtin.git:
+    repo: "{{ caldera_repo }}"
+    dest: "{{ caldera_dir }}"
+    version: "{{ caldera_version }}"
+    recursive: true
+    update: false
+
+- name: Create Python virtualenv for Caldera (Debian 12 ships Python 3.11)
+  ansible.builtin.command:
+    cmd: python3 -m venv {{ caldera_dir }}/venv
+    creates: "{{ caldera_dir }}/venv/bin/python"
+
+- name: Install Caldera Python requirements
+  ansible.builtin.pip:
+    requirements: "{{ caldera_dir }}/requirements.txt"
+    virtualenv: "{{ caldera_dir }}/venv"
+
+- name: Fetch caldera-ot source for the OT/ICS plugin
+  ansible.builtin.git:
+    repo: "{{ caldera_ot_repo }}"
+    dest: /opt/caldera-ot-src
+    version: "{{ caldera_ot_version }}"
+    update: false
+
+- name: Check the modbus plugin folder exists in caldera-ot (layout is unverified)
+  ansible.builtin.stat:
+    path: "/opt/caldera-ot-src/{{ caldera_ot_plugin_dir }}"
+  register: caldera_ot_plugin_stat
+
+- name: Fail if the modbus plugin folder is missing
+  ansible.builtin.assert:
+    that: caldera_ot_plugin_stat.stat.isdir
+    fail_msg: "caldera-ot has no {{ caldera_ot_plugin_dir }} folder; check the repo layout before building"
+
+- name: Copy modbus plugin into Caldera plugins
+  ansible.builtin.copy:
+    src: /opt/caldera-ot-src/{{ caldera_ot_plugin_dir }}/
+    dest: "{{ caldera_dir }}/plugins/{{ caldera_ot_plugin_dir }}/"
+    remote_src: true
+    mode: "0755"
+
+- name: Build the Magma UI (npm install in plugins/magma)
+  ansible.builtin.command:
+    cmd: npm install
+    chdir: "{{ caldera_dir }}/plugins/magma"
+    creates: "{{ caldera_dir }}/plugins/magma/node_modules"
+
+- name: Generate Caldera credentials once (kept on the VM only)
+  ansible.builtin.shell: |
+    set -e
+    mkdir -p {{ caldera_dir }}/conf
+    umask 077
+    for f in red_password blue_password api_key_red api_key_blue; do
+      [ -s {{ caldera_dir }}/conf/.$f ] || openssl rand -hex 24 > {{ caldera_dir }}/conf/.$f
+    done
+  args:
+    creates: "{{ caldera_dir }}/conf/.api_key_blue"
+  no_log: true
+
+- name: Read generated credentials from the VM
+  ansible.builtin.slurp:
+    src: "{{ caldera_dir }}/conf/.{{ item }}"
+  loop: [red_password, blue_password, api_key_red, api_key_blue]
+  register: caldera_secret_files
+  no_log: true
+
+- name: Set credential facts
+  ansible.builtin.set_fact:
+    caldera_red_password: "{{ caldera_secret_files.results[0].content | b64decode | trim }}"
+    caldera_blue_password: "{{ caldera_secret_files.results[1].content | b64decode | trim }}"
+    caldera_api_key_red: "{{ caldera_secret_files.results[2].content | b64decode | trim }}"
+    caldera_api_key_blue: "{{ caldera_secret_files.results[3].content | b64decode | trim }}"
+  no_log: true
+
+- name: Write conf/local.yml (bound to the lab IP, no 0.0.0.0)
+  ansible.builtin.template:
+    src: local.yml.j2
+    dest: "{{ caldera_dir }}/conf/local.yml"
+    owner: "{{ caldera_user }}"
+    group: "{{ caldera_user }}"
+    mode: "0600"
+  no_log: true
+
+- name: Set ownership of the Caldera tree
+  ansible.builtin.file:
+    path: "{{ caldera_dir }}"
+    owner: "{{ caldera_user }}"
+    group: "{{ caldera_user }}"
+    recurse: true
+
+- name: Build Caldera once (first boot or after changes)
+  ansible.builtin.command:
+    cmd: "{{ caldera_dir }}/venv/bin/python server.py --build"
+    chdir: "{{ caldera_dir }}"
+    creates: "{{ caldera_dir }}/.built"
+  become: true
+  become_user: "{{ caldera_user }}"
+
+- name: Mark build complete
+  ansible.builtin.file:
+    path: "{{ caldera_dir }}/.built"
+    state: touch
+    owner: "{{ caldera_user }}"
+    mode: "0644"
+
+- name: Install Caldera systemd unit
+  ansible.builtin.template:
+    src: caldera.service.j2
+    dest: /etc/systemd/system/caldera.service
+    mode: "0644"
+  notify: Reload systemd
+
+- name: Start Caldera (no operations are created)
+  ansible.builtin.systemd:
+    name: caldera
+    state: started
+    enabled: true
+    daemon_reload: true
+
+- name: Wait for Caldera UI on the lab IP only
+  ansible.builtin.wait_for:
+    host: "{{ caldera_bind_ip }}"
+    port: "{{ caldera_port }}"
+    timeout: 300

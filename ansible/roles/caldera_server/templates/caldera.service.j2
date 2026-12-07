@@ -1,0 +1,17 @@
+[Unit]
+Description=MITRE Caldera 5.3.0 (OT-ICS lab, lite range)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={{ caldera_user }}
+Group={{ caldera_user }}
+WorkingDirectory={{ caldera_dir }}
+ExecStart={{ caldera_dir }}/venv/bin/python server.py --log INFO
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target
